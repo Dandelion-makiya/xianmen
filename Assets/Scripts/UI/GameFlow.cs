@@ -438,6 +438,7 @@ namespace Xianmen
         {
             var go = new GameObject(name, typeof(RectTransform), typeof(Image));
             go.transform.SetParent(_canvas.transform, false);
+            go.transform.SetAsFirstSibling();
             var rect = go.GetComponent<RectTransform>();
             rect.anchorMin = Vector2.zero;
             rect.anchorMax = Vector2.one;
