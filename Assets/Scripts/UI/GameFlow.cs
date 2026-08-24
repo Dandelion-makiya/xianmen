@@ -51,6 +51,10 @@ namespace Xianmen
         private Image _intentIcon;
         private Image _enemyHpFill;
         private Image _playerHpFill;
+        private Image _menuBg;
+        private Image _mapBg;
+        private Image _battleBg;
+        private Image _hubBg;
         private readonly List<Button> _handButtons = new List<Button>();
         private readonly List<Button> _rewardButtons = new List<Button>();
         private readonly List<Button> _shopButtons = new List<Button>();
@@ -132,7 +136,9 @@ namespace Xianmen
         private void BuildMenu()
         {
             _menuRoot = CreateVerticalPanel("MenuRoot", _canvas.transform);
-            SetPanelBackground(_menuRoot, SpriteLibrary.Background("menu"));
+            _menuBg = CreateScreenBackground("MenuBg", SpriteLibrary.Background("menu"));
+            _menuBg.gameObject.SetActive(true);
+            _menuRoot.GetComponent<Image>().color = Color.clear;
             var title = CreateText("仙门问道", 72, _menuRoot.transform);
             title.rectTransform.sizeDelta = new Vector2(500, 120);
             var subtitle = CreateText("一人一宗，对抗漫天魔气 · Demo", 22, _menuRoot.transform);
@@ -145,7 +151,8 @@ namespace Xianmen
         private void BuildMap()
         {
             _mapRoot = CreateVerticalPanel("MapRoot", _canvas.transform);
-            SetPanelBackground(_mapRoot, SpriteLibrary.Background("map"));
+            _mapBg = CreateScreenBackground("MapBg", SpriteLibrary.Background("map"));
+            _mapRoot.GetComponent<Image>().color = Color.clear;
             var title = CreateText("仙门地图", 40, _mapRoot.transform);
             title.rectTransform.sizeDelta = new Vector2(700, 70);
 
@@ -164,8 +171,9 @@ namespace Xianmen
                 var nodeGo = new GameObject("Node" + i, typeof(RectTransform), typeof(Image));
                 nodeGo.transform.SetParent(nodeRow.transform, false);
                 var nodeRect = nodeGo.GetComponent<RectTransform>();
-                nodeRect.sizeDelta = new Vector2(24, 54);
+                nodeRect.sizeDelta = new Vector2(28, 28);
                 var nodeImage = nodeGo.GetComponent<Image>();
+                nodeImage.preserveAspect = true;
                 nodeImage.color = new Color(0.4f, 0.4f, 0.45f, 1f);
                 var label = CreateText(i.ToString(), 14, nodeGo.transform);
                 var labelRect = label.rectTransform;
@@ -187,7 +195,8 @@ namespace Xianmen
             _battleRoot = CreateVerticalPanel("BattleRoot", _canvas.transform, 1320, 920);
             var battleLayout = _battleRoot.GetComponent<VerticalLayoutGroup>();
             battleLayout.spacing = 12;
-            SetPanelBackground(_battleRoot, SpriteLibrary.Background("battle"));
+            _battleBg = CreateScreenBackground("BattleBg", SpriteLibrary.Background("battle"));
+            _battleRoot.GetComponent<Image>().color = Color.clear;
             _battleTitle = CreateText("战斗", 48, _battleRoot.transform);
             _battleTitle.rectTransform.sizeDelta = new Vector2(500, 58);
             var enemyGo = new GameObject("EnemyImage", typeof(RectTransform), typeof(Image));
@@ -195,6 +204,7 @@ namespace Xianmen
             _enemyImage = enemyGo.GetComponent<Image>();
             _enemyImage.color = new Color(0.2f, 0.2f, 0.25f, 1f);
             _enemyImage.rectTransform.sizeDelta = new Vector2(220, 150);
+            _enemyImage.preserveAspect = true;
             _enemyStatus = CreateText("敌人", 28, _battleRoot.transform);
             _enemyStatus.rectTransform.sizeDelta = new Vector2(700, 58);
             var intentGo = new GameObject("IntentIcon", typeof(RectTransform), typeof(Image));
@@ -254,7 +264,8 @@ namespace Xianmen
         private void BuildHubPanel()
         {
             _hubRoot = CreateVerticalPanel("HubRoot", _canvas.transform);
-            SetPanelBackground(_hubRoot, SpriteLibrary.Background("hub"));
+            _hubBg = CreateScreenBackground("HubBg", SpriteLibrary.Background("hub"));
+            _hubRoot.GetComponent<Image>().color = Color.clear;
             var title = CreateText("宗门", 48, _hubRoot.transform);
             title.rectTransform.sizeDelta = new Vector2(500, 80);
             _hubStatus = CreateText("", 26, _hubRoot.transform);
@@ -423,6 +434,23 @@ namespace Xianmen
             }
         }
 
+        private Image CreateScreenBackground(string name, Sprite sprite)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(Image));
+            go.transform.SetParent(_canvas.transform, false);
+            var rect = go.GetComponent<RectTransform>();
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.offsetMin = Vector2.zero;
+            rect.offsetMax = Vector2.zero;
+            var image = go.GetComponent<Image>();
+            image.raycastTarget = false;
+            image.sprite = sprite;
+            image.color = Color.white;
+            go.SetActive(false);
+            return image;
+        }
+
         private Text CreateText(string content, int size, Transform parent)
         {
             var go = new GameObject("Text", typeof(RectTransform), typeof(Text));
@@ -450,6 +478,7 @@ namespace Xianmen
             if (normalSprite != null)
             {
                 image.sprite = normalSprite;
+                image.preserveAspect = true;
                 image.color = Color.white;
                 button.transition = Selectable.Transition.SpriteSwap;
                 var state = new SpriteState();
@@ -475,6 +504,7 @@ namespace Xianmen
         {
             HideAllPanels();
             if (_menuRoot != null) _menuRoot.SetActive(true);
+            if (_menuBg != null) _menuBg.gameObject.SetActive(true);
             if (_continueButton != null)
             {
                 _continueButton.interactable = GameState.HasSave();
@@ -485,6 +515,7 @@ namespace Xianmen
         {
             HideAllPanels();
             if (_mapRoot != null) _mapRoot.SetActive(true);
+            if (_mapBg != null) _mapBg.gameObject.SetActive(true);
             RefreshMap();
         }
 
@@ -555,6 +586,7 @@ namespace Xianmen
         {
             HideAllPanels();
             if (_battleRoot != null) _battleRoot.SetActive(true);
+            if (_battleBg != null) _battleBg.gameObject.SetActive(true);
             RenderBattle();
         }
 
@@ -571,6 +603,10 @@ namespace Xianmen
             if (_victoryRoot != null) _victoryRoot.SetActive(false);
             if (_defeatRoot != null) _defeatRoot.SetActive(false);
             if (_cardDetailRoot != null) _cardDetailRoot.SetActive(false);
+            if (_menuBg != null) _menuBg.gameObject.SetActive(false);
+            if (_mapBg != null) _mapBg.gameObject.SetActive(false);
+            if (_battleBg != null) _battleBg.gameObject.SetActive(false);
+            if (_hubBg != null) _hubBg.gameObject.SetActive(false);
         }
 
         private void OnStartPressed()
@@ -887,6 +923,7 @@ namespace Xianmen
             if (icon == null) return;
             var bg = button.GetComponent<Image>();
             bg.sprite = icon;
+            bg.preserveAspect = true;
             bg.color = Color.white;
         }
 
@@ -1074,6 +1111,7 @@ namespace Xianmen
             RefreshHubStatus();
             HideAllPanels();
             if (_hubRoot != null) _hubRoot.SetActive(true);
+            if (_hubBg != null) _hubBg.gameObject.SetActive(true);
         }
 
         private void RefreshHubStatus()
