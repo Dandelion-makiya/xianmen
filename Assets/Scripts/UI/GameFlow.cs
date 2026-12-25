@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -55,6 +56,17 @@ namespace Xianmen
         private Image _mapBg;
         private Image _battleBg;
         private Image _hubBg;
+        private RectTransform _drawPileDisplay;
+        private RectTransform _discardPileDisplay;
+        private Text _drawPileCount;
+        private Text _discardPileCount;
+        private GameObject _pileViewRoot;
+        private Text _pileViewTitle;
+        private Text _pileViewText;
+        private bool _animateHandNext;
+        private bool _deckFromBattle;
+        private Button _battleDeckButton;
+        private readonly Dictionary<RectTransform, Coroutine> _scaleJobs = new Dictionary<RectTransform, Coroutine>();
         private readonly List<Button> _handButtons = new List<Button>();
         private readonly List<Button> _rewardButtons = new List<Button>();
         private readonly List<Button> _shopButtons = new List<Button>();
@@ -104,6 +116,9 @@ namespace Xianmen
             BuildEndPanels();
             BuildDeckPanel();
             BuildCardDetailPanel();
+            BuildPiles();
+            BuildPileView();
+            BuildBattleDeckButton();
             ShowMenu();
         }
 
@@ -373,8 +388,20 @@ namespace Xianmen
             listLayout.childControlWidth = false;
             listLayout.childControlHeight = false;
             listLayout.spacing = 4;
-            CreateButton("关闭", _deckRoot.transform, ShowHub);
+            CreateButton("关闭", _deckRoot.transform, OnDeckClosePressed);
             _deckRoot.SetActive(false);
+        }
+
+        private void BuildBattleDeckButton()
+        {
+            _battleDeckButton = CreateButton("查看牌组", _canvas.transform, ShowDeckFromBattle);
+            var rect = _battleDeckButton.GetComponent<RectTransform>();
+            rect.anchorMin = new Vector2(0f, 1f);
+            rect.anchorMax = new Vector2(0f, 1f);
+            rect.pivot = new Vector2(0f, 1f);
+            rect.anchoredPosition = new Vector2(24f, -24f);
+            rect.sizeDelta = new Vector2(160, 50);
+            _battleDeckButton.gameObject.SetActive(false);
         }
 
         private void BuildCardDetailPanel()
@@ -401,6 +428,113 @@ namespace Xianmen
             _cardDetailDesc = CreateText("", 19, _cardDetailRoot.transform);
             _cardDetailDesc.alignment = TextAnchor.UpperLeft;
             _cardDetailRoot.SetActive(false);
+        }
+
+        private void BuildPiles()
+        {
+            _drawPileDisplay = CreatePile("DrawPile", "抽牌堆", out _drawPileCount, () => ShowPileView(true));
+            var drawRect = _drawPileDisplay;
+            drawRect.anchorMin = new Vector2(0f, 0f);
+            drawRect.anchorMax = new Vector2(0f, 0f);
+            drawRect.pivot = new Vector2(0f, 0f);
+            drawRect.anchoredPosition = new Vector2(24f, 24f);
+
+            _discardPileDisplay = CreatePile("DiscardPile", "弃牌堆", out _discardPileCount, () => ShowPileView(false));
+            var discRect = _discardPileDisplay;
+            discRect.anchorMin = new Vector2(1f, 0f);
+            discRect.anchorMax = new Vector2(1f, 0f);
+            discRect.pivot = new Vector2(1f, 0f);
+            discRect.anchoredPosition = new Vector2(-24f, 24f);
+
+            _drawPileDisplay.gameObject.SetActive(false);
+            _discardPileDisplay.gameObject.SetActive(false);
+        }
+
+        private RectTransform CreatePile(string name, string label, out Text countText, UnityEngine.Events.UnityAction onClick)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(HorizontalLayoutGroup));
+            go.transform.SetParent(_canvas.transform, false);
+            var rect = go.GetComponent<RectTransform>();
+            rect.sizeDelta = new Vector2(210, 58);
+            var layout = go.GetComponent<HorizontalLayoutGroup>();
+            layout.childAlignment = TextAnchor.MiddleLeft;
+            layout.childControlWidth = false;
+            layout.childControlHeight = false;
+            layout.spacing = 6;
+
+            var cardGo = new GameObject("CardBack", typeof(RectTransform), typeof(Image), typeof(Button));
+            cardGo.transform.SetParent(go.transform, false);
+            var cardRect = cardGo.GetComponent<RectTransform>();
+            cardRect.sizeDelta = new Vector2(40, 56);
+            var cardImage = cardGo.GetComponent<Image>();
+            var back = SpriteLibrary.Ui("card_back");
+            if (back != null)
+            {
+                cardImage.sprite = back;
+                cardImage.color = Color.white;
+                cardImage.preserveAspect = true;
+            }
+            else
+            {
+                cardImage.color = new Color(0.18f, 0.24f, 0.32f, 1f);
+            }
+            cardGo.GetComponent<Button>().onClick.AddListener(onClick);
+
+            var labelText = CreateText(label, 20, go.transform);
+            labelText.rectTransform.sizeDelta = new Vector2(80, 40);
+            countText = CreateText("0", 22, go.transform);
+            countText.rectTransform.sizeDelta = new Vector2(40, 40);
+            return rect;
+        }
+
+        private void BuildPileView()
+        {
+            _pileViewRoot = CreateVerticalPanel("PileView", _canvas.transform, 620, 520);
+            SetPanelBackground(_pileViewRoot, SpriteLibrary.Ui("panel_frame", 8));
+            _pileViewTitle = CreateText("", 30, _pileViewRoot.transform);
+            _pileViewTitle.rectTransform.sizeDelta = new Vector2(500, 50);
+            _pileViewText = CreateText("", 20, _pileViewRoot.transform);
+            _pileViewText.rectTransform.sizeDelta = new Vector2(560, 330);
+            _pileViewText.alignment = TextAnchor.UpperLeft;
+            CreateButton("关闭", _pileViewRoot.transform, HidePileView);
+            _pileViewRoot.SetActive(false);
+        }
+
+        private void ShowPileView(bool isDraw)
+        {
+            if (_battleState == null) return;
+            var pile = isDraw ? _battleState.DrawPile : _battleState.DiscardPile;
+            var shuffled = ShuffledCopy(pile);
+            _pileViewTitle.text = (isDraw ? "抽牌堆" : "弃牌堆") + "（" + shuffled.Count + "）";
+            var lines = new List<string>();
+            foreach (var entry in shuffled)
+            {
+                var card = DataLoader.GetCard(GameState.BaseCardId(entry));
+                if (card != null)
+                {
+                    lines.Add(card.name + (GameState.IsUpgraded(entry) ? " ✦" : ""));
+                }
+            }
+            _pileViewText.text = lines.Count > 0 ? string.Join("\n", lines) : "（空）";
+            _pileViewRoot.SetActive(true);
+        }
+
+        private List<string> ShuffledCopy(List<string> source)
+        {
+            var list = new List<string>(source);
+            for (var i = list.Count - 1; i > 0; i--)
+            {
+                var j = _rng.Next(i + 1);
+                var tmp = list[i];
+                list[i] = list[j];
+                list[j] = tmp;
+            }
+            return list;
+        }
+
+        private void HidePileView()
+        {
+            if (_pileViewRoot != null) _pileViewRoot.SetActive(false);
         }
 
         private GameObject CreateVerticalPanel(string name, Transform parent, float width = 520, float height = 480)
@@ -588,6 +722,10 @@ namespace Xianmen
             HideAllPanels();
             if (_battleRoot != null) _battleRoot.SetActive(true);
             if (_battleBg != null) _battleBg.gameObject.SetActive(true);
+            if (_drawPileDisplay != null) _drawPileDisplay.gameObject.SetActive(true);
+            if (_discardPileDisplay != null) _discardPileDisplay.gameObject.SetActive(true);
+            if (_battleDeckButton != null) _battleDeckButton.gameObject.SetActive(true);
+            _animateHandNext = true;
             RenderBattle();
         }
 
@@ -608,6 +746,10 @@ namespace Xianmen
             if (_mapBg != null) _mapBg.gameObject.SetActive(false);
             if (_battleBg != null) _battleBg.gameObject.SetActive(false);
             if (_hubBg != null) _hubBg.gameObject.SetActive(false);
+            if (_drawPileDisplay != null) _drawPileDisplay.gameObject.SetActive(false);
+            if (_discardPileDisplay != null) _discardPileDisplay.gameObject.SetActive(false);
+            if (_battleDeckButton != null) _battleDeckButton.gameObject.SetActive(false);
+            if (_pileViewRoot != null) _pileViewRoot.SetActive(false);
         }
 
         private void OnStartPressed()
@@ -730,7 +872,10 @@ namespace Xianmen
                 _playerHpFill,
                 Mathf.Clamp01((float)_battleState.Player.CurrentHp / Mathf.Max(1, _battleState.Player.MaxHp))
             );
-            RebuildHand();
+            if (_drawPileCount != null) _drawPileCount.text = _battleState.DrawPile.Count.ToString();
+            if (_discardPileCount != null) _discardPileCount.text = _battleState.DiscardPile.Count.ToString();
+            RebuildHand(_animateHandNext);
+            _animateHandNext = false;
             _endTurnButton.interactable = _battleState.PlayerTurn && !_battleState.BattleOver;
             _battleContinueButton.gameObject.SetActive(_battleState.BattleOver);
             var logLines = new List<string>();
@@ -744,7 +889,7 @@ namespace Xianmen
                 : string.Join("\n", logLines);
         }
 
-        private void RebuildHand()
+        private void RebuildHand(bool animate = false)
         {
             foreach (var button in _handButtons)
             {
@@ -768,6 +913,12 @@ namespace Xianmen
                     _battleState.PlayerTurn && !_battleState.BattleOver && card.cost <= _battleState.Energy
                 );
                 WireHover(button, card, upgraded);
+                if (animate)
+                {
+                    var cardRect = button.GetComponent<RectTransform>();
+                    cardRect.localScale = new Vector3(0.6f, 0.6f, 1f);
+                    StartCoroutine(ScaleTo(cardRect, Vector3.one, 0.18f));
+                }
                 _handButtons.Add(button);
             }
         }
@@ -833,7 +984,41 @@ namespace Xianmen
             nameRect.sizeDelta = new Vector2(104, 22);
             nameText.alignment = TextAnchor.MiddleCenter;
             nameText.raycastTarget = false;
+
+            var hoverTrigger = go.GetComponent<EventTrigger>();
+            if (hoverTrigger == null)
+            {
+                hoverTrigger = go.AddComponent<EventTrigger>();
+            }
+            var hoverEnter = new EventTrigger.Entry { eventID = EventTriggerType.PointerEnter };
+            hoverEnter.callback.AddListener(_ => ScaleCard(rect, 1.12f));
+            var hoverExit = new EventTrigger.Entry { eventID = EventTriggerType.PointerExit };
+            hoverExit.callback.AddListener(_ => ScaleCard(rect, 1f));
+            hoverTrigger.triggers.Add(hoverEnter);
+            hoverTrigger.triggers.Add(hoverExit);
             return button;
+        }
+
+        private void ScaleCard(RectTransform target, float scale)
+        {
+            if (_scaleJobs.TryGetValue(target, out var running) && running != null)
+            {
+                StopCoroutine(running);
+            }
+            _scaleJobs[target] = StartCoroutine(ScaleTo(target, new Vector3(scale, scale, 1f), 0.1f));
+        }
+
+        private IEnumerator ScaleTo(RectTransform target, Vector3 to, float duration)
+        {
+            var from = target.localScale;
+            var t = 0f;
+            while (t < duration)
+            {
+                t += Time.deltaTime;
+                target.localScale = Vector3.Lerp(from, to, Mathf.Min(1f, t / duration));
+                yield return null;
+            }
+            target.localScale = to;
         }
 
         private void CreateHpBar(string name, Transform parent, string fillName, out Image fill)
@@ -931,19 +1116,45 @@ namespace Xianmen
         private void OnCardPressed(int handIndex)
         {
             if (_battleState == null) return;
+            if (handIndex < 0 || handIndex >= _handButtons.Count) return;
             var entry = _battleState.Hand[handIndex];
             var card = DataLoader.GetCard(GameState.BaseCardId(entry));
             if (card == null) return;
-            if (_battleState.PlayCard(card, handIndex))
+            if (!_battleState.PlayCard(card, handIndex)) return;
+            var played = _handButtons[handIndex];
+            _handButtons[handIndex] = null;
+            StartCoroutine(AnimateCardToDiscard(played));
+        }
+
+        private IEnumerator AnimateCardToDiscard(Button button)
+        {
+            if (button != null)
             {
-                RenderBattle();
+                var rect = button.GetComponent<RectTransform>();
+                var startPos = rect.position;
+                var target = _discardPileDisplay != null
+                    ? _discardPileDisplay.position
+                    : startPos + new Vector3(180f, -120f, 0f);
+                var t = 0f;
+                const float duration = 0.26f;
+                while (t < duration)
+                {
+                    t += Time.deltaTime;
+                    var k = Mathf.Min(1f, t / duration);
+                    rect.position = Vector3.Lerp(startPos, target, k);
+                    rect.localScale = Vector3.Lerp(Vector3.one, new Vector3(0.45f, 0.45f, 1f), k);
+                    yield return null;
+                }
+                Destroy(button.gameObject);
             }
+            RenderBattle();
         }
 
         private void OnEndTurnPressed()
         {
             if (_battleState == null) return;
             _battleState.EndPlayerTurn();
+            _animateHandNext = true;
             RenderBattle();
         }
 
@@ -1164,6 +1375,25 @@ namespace Xianmen
             RebuildDeckCards();
             HideAllPanels();
             _deckRoot.SetActive(true);
+        }
+
+        private void ShowDeckFromBattle()
+        {
+            _deckFromBattle = true;
+            ShowDeck();
+        }
+
+        private void OnDeckClosePressed()
+        {
+            if (_deckFromBattle)
+            {
+                _deckFromBattle = false;
+                ShowBattle();
+            }
+            else
+            {
+                ShowHub();
+            }
         }
 
         private void RebuildDeckCards()
